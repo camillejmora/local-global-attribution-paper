@@ -1,0 +1,2 @@
+region,factual mean,counterfactual mean,f_mean - cf_mean,100*(f_mean - cf_mean)/f_mean,factual median,counterfactual median,f_median - cf_median,100*(f_median - cf_median)/f_median
+Russia,1126.63,1128.79,-2.16,-0.19,1127.4,1129.56,-2.17,-0.19
