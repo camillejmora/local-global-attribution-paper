@@ -24,8 +24,8 @@ WINWHT_PROD_DATA_PATH = os.path.join(ATTRIBUTION_DATA_DIR, 'Rosstat_WinWhtProd.c
 SPRWHT_PROD_DATA_PATH = os.path.join(ATTRIBUTION_DATA_DIR, 'Rosstat_SprWhtProd.csv')
 RR_DATA_PATH = os.path.join(ATTRIBUTION_DATA_DIR, 'RR_by_oblast_2010_all_crops.csv')
 TOTAL_FAC_CF_PATH = os.path.join(ATTRIBUTION_DATA_DIR, 'production_outputdata_combinedwheat_tpspecial2000-2020_trendAndAreaAsSpecialYr2010.pkl')
-SPRING_FAC_CF_PATH = os.path.join(ATTRIBUTION_DATA_DIR, 'spring_production_outputdata_tpspecial2000-2020_trendAndAreaAsSpecialYr.pkl')  
-WINTER_FAC_CF_PATH = os.path.join(ATTRIBUTION_DATA_DIR, 'winter_production_outputdata_tpspecial2000-2020_trendAndAreaAsSpecialYr.pkl')  
+SPRING_FAC_CF_PATH = os.path.join(ATTRIBUTION_DATA_DIR, 'springwheat_production_outputdata_tpspecial2000-2020_trendAndAreaAsSpecialYr.pkl')  
+WINTER_FAC_CF_PATH = os.path.join(ATTRIBUTION_DATA_DIR, 'winterwheat_production_outputdata_tpspecial2000-2020_trendAndAreaAsSpecialYr.pkl')  
 
 # Other data paths
 DATA_COMPARISON_PATH = os.path.join(OTHER_DATA_DIR, 'data_comparison_clean.xlsx')

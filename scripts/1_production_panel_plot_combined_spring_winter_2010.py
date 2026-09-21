@@ -21,40 +21,61 @@ SIM_STYLES = {
 }
 SIMULATIONS = ['historical', 'hist-nat']
 
-def bootstrap_fit(data, n_bootstrap=1000, seed=42): #seed is set to 42 for reproducibility
-	"""Perform bootstrap fitting of normal distributions."""
-	random.seed(seed)
-	bootstrapped_fits = []
-	data_list = list(data)
-	n = len(data_list)
-	
-	for _ in range(n_bootstrap):
-		indices = [random.choice(range(n)) for _ in range(n)]
-		sample = [data_list[i] for i in indices]
-		bootstrapped_fits.append(norm.fit(sample)[:])
-	
-	return bootstrapped_fits
+# Bootstrap settings per panel. All panels use 'paired' (sort each
+# simulation's bootstrapped normal fits, then combine index-by-index),
+# matching from_gitlab/10_sum_winterwheat_springwheat_production.py's method
+# for the combined wheat panel. The individual-crop panels originally used
+# from_gitlab/9_compute_production.py's 'cartesian' method (every combination
+# of sorted bootstrap fits) instead — switched to 'paired' here for
+# consistency across panels, per request.
+BOOTSTRAP_SETTINGS = {
+	'combined': {'n_bootstrap': 20000, 'pairing': 'paired'},
+	'spring': {'n_bootstrap': 20000, 'pairing': 'paired'},
+	'winter': {'n_bootstrap': 20000, 'pairing': 'paired'},
+}
 
-def calculate_risk_ratio(factual_dist, counterfactual_dist, threshold, gev_fits, gev_fits_bootstrapped):
-	"""Calculate Risk Ratio (RR) with confidence intervals."""
+def bootstrap_normal_fits(data, n_bootstrap, seed):
+	"""Bootstrap normal-distribution fits for one simulation's pooled sample."""
+	rng = random.Random(seed)
+	data_list = list(data)
+	return [norm.fit(rng.choices(data_list, k=len(data_list))) for _ in range(n_bootstrap)]
+
+def sorted_percentile(values, pct):
+	"""Nearest-rank percentile via sorted-list indexing (matches the original pipeline)."""
+	values_sorted = sorted(values)
+	idx = min(int((pct / 100) * len(values_sorted)), len(values_sorted) - 1)
+	return values_sorted[idx]
+
+def calculate_risk_ratio(threshold, gev_fits, gev_fits_bootstrapped, pairing):
+	"""Calculate Risk Ratio (RR) with a bootstrapped 5-95th percentile uncertainty range.
+
+	`pairing` mirrors the original pipeline's two variants: 'paired' sorts each
+	simulation's bootstrap fits and pairs them index-by-index (combined wheat
+	panel); 'cartesian' sorts each simulation's bootstrap fits and takes every
+	combination (individual-crop panels).
+	"""
 	# Best estimate
 	cdf_fac = norm.cdf(threshold, *gev_fits['historical'])
 	cdf_cf = norm.cdf(threshold, *gev_fits['hist-nat'])
 	RR_q = cdf_fac / cdf_cf
-	
-	# Bootstrap confidence intervals
-	RR_bootstrap = []
-	for i in range(len(gev_fits_bootstrapped['historical'])):
-		cdf_fac_boot = norm.cdf(threshold, *gev_fits_bootstrapped['historical'][i])
-		cdf_cf_boot = norm.cdf(threshold, *gev_fits_bootstrapped['hist-nat'][i])
-		RR_bootstrap.append(cdf_fac_boot / cdf_cf_boot)
-	
-	RR_bootstrap = np.array(RR_bootstrap)
-	
+
+	# Bootstrap confidence interval: sort each simulation's bootstrapped fits
+	# before computing CDFs, then combine per `pairing`
+	cdf_bootstrapped = {}
+	for sim, fits in gev_fits_bootstrapped.items():
+		cdf_bootstrapped[sim] = [norm.cdf(threshold, *fit) for fit in sorted(fits)]
+
+	if pairing == 'paired':
+		RR_bootstrap = np.array([h / c for h, c in zip(cdf_bootstrapped['historical'], cdf_bootstrapped['hist-nat'])])
+	elif pairing == 'cartesian':
+		RR_bootstrap = np.array([h / c for h in cdf_bootstrapped['historical'] for c in cdf_bootstrapped['hist-nat']])
+	else:
+		raise ValueError(f"unknown pairing mode: {pairing}")
+
 	# Calculate 5-95 percentile range
-	range_min = np.percentile(RR_bootstrap, 5)
-	range_max = np.percentile(RR_bootstrap, 95)
-	
+	range_min = sorted_percentile(RR_bootstrap, 5)
+	range_max = sorted_percentile(RR_bootstrap, 95)
+
 	# Format string
 	if RR_q == np.inf:
 		str_rr = "inf"
@@ -65,7 +86,7 @@ def calculate_risk_ratio(factual_dist, counterfactual_dist, threshold, gev_fits,
 			str_rr = f"{RR_q:.2f} [{range_min:.2f}-inf]"
 		else:
 			str_rr = f"{RR_q:.2f} [{range_min:.2f}-{range_max:.2f}]"
-	
+
 	return RR_q, str_rr
 
 def create_panel_plot(combined_pickle_path, spring_pickle_path, winter_pickle_path, output_path, yr=2010):
@@ -109,8 +130,12 @@ def create_panel_plot(combined_pickle_path, spring_pickle_path, winter_pickle_pa
 		
 		# Fit normal distributions and bootstrap
 		gev_fits = {sim: norm.fit(distr_myyrtp_dic[sim])[:] for sim in SIMULATIONS}
-		gev_fits_bootstrapped = {sim: bootstrap_fit(distr_myyrtp_dic[sim]) for sim in SIMULATIONS}
-		
+		bootstrap_settings = BOOTSTRAP_SETTINGS[crop_type]
+		gev_fits_bootstrapped = {
+			sim: bootstrap_normal_fits(distr_myyrtp_dic[sim], bootstrap_settings['n_bootstrap'], seed=42 + sim_ij)
+			for sim_ij, sim in enumerate(SIMULATIONS)
+		}
+
 		# Get observed and fitted values
 		yr_index = list(datadic_pkl['YEARS_tp_cropmodel']).index(yr)
 		if crop_type == 'combined':
@@ -119,11 +144,9 @@ def create_panel_plot(combined_pickle_path, spring_pickle_path, winter_pickle_pa
 		else:
 			yobs_special = datadic_pkl['production_obs'][yr][yr_index]
 			ymod_special = datadic_pkl['production_w5e5'][yr][yr_index]
-		
+
 		# Calculate RR
-		_, str_rrGEV = calculate_risk_ratio(distr_myyrtp_dic['historical'], 
-		                                     distr_myyrtp_dic['hist-nat'], 
-		                                     ymod_special, gev_fits, gev_fits_bootstrapped)
+		_, str_rrGEV = calculate_risk_ratio(ymod_special, gev_fits, gev_fits_bootstrapped, bootstrap_settings['pairing'])
 		
 		# Plot histograms
 		for sim in SIMULATIONS:
